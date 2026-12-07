@@ -3,13 +3,11 @@
  *
  * 这是**纯无状态**服务端：不签发 Mcp-Session-Id，每个请求由客户端自带凭据。
  * 适合 serverless 环境，服务端不持久化存储任何凭据或数据库，由请求携带凭据
- * 并在 Worker 内存中转代理打学校 SSO 执行工具。
+ * 并通过 api.chilleast.soilzhu.su 业务网关执行工具。
  */
 
 import type { Env } from '../env';
-import { LoginError, SessionExpiredError, SessionUnavailableError } from '../auth/session-manager';
-import type { Credentials } from '../auth/session-manager';
-import { ApiError } from '../api/client';
+import { ApiError, type Credentials } from '../api/client';
 import {
   ErrorCode,
   LATEST_PROTOCOL_VERSION,
@@ -133,21 +131,6 @@ function toErrorResult(error: unknown, toolName: string): McpToolResult {
       return errorResult(`身份认证失败或凭据已失效：${error.message}`);
     }
     return errorResult(`调用服务失败 [${error.code}]：${error.message}`);
-  }
-  if (error instanceof SessionExpiredError) {
-    return errorResult(`校园会话已失效且自动重登未成功，请重试。(${error.message})`);
-  }
-  if (error instanceof SessionUnavailableError) {
-    return errorResult(`无法建立校园会话：${error.message}`);
-  }
-  if (error instanceof LoginError) {
-    const hint = error.code ?? '';
-    return errorResult(
-      `登录失败：${error.message}` +
-        (hint === 'auth_policy_blocked' || hint === 'auth_rejected'
-          ? '（如提示需要验证码，请先在浏览器完成一次登录）'
-          : ''),
-    );
   }
   const message = error instanceof Error ? error.message : String(error);
   return errorResult(`执行工具 [${toolName}] 失败：${message}`);

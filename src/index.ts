@@ -5,12 +5,11 @@
  * 纯无状态架构与零数据留存设计：
  *   - 服务端不持久化存储用户的用户名、密码或凭据密文；
  *   - 支持标准 OAuth 2.0 流程，签发 AES-GCM 加密的自包含 Bearer Token；
- *   - 每次 LLM 调用工具时带上该 Bearer Token，经由 Worker 临时内存中转请求学校 SSO 获取会话；
- *   - 单实例提供内存 RAM 防抖缓存，避免瞬时并发触发学校 SSO 风控。
+ *   - 每次 LLM 调用工具时带上该 Bearer Token，经由 Worker 解密后通过 api.chilleast.soilzhu.su 业务网关转发请求；
  */
 
 import type { Env } from './env';
-import { LoginError, SessionUnavailableError, type Credentials } from './auth/session-manager';
+import { ApiError, type Credentials } from './api/client';
 import { handleMcpRequest, methodNotAllowed } from './mcp/server';
 import { buildRegistry } from './tools';
 import { SERVER_NAME, SERVER_VERSION } from './mcp/protocol';
@@ -170,7 +169,7 @@ export default {
       const response = await handleMcpRequest(request, { env, registry, credentials });
       return withCors(response);
     } catch (error) {
-      if (error instanceof LoginError || error instanceof SessionUnavailableError) {
+      if (error instanceof ApiError && error.status === 401) {
         return withCors(json({ error: { message: error.message } }, 401));
       }
       const message = error instanceof Error ? error.message : '未知错误';

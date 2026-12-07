@@ -11,46 +11,55 @@ export function createClassroomTool(): ToolDefinition {
   return {
     name: 'query_empty_classrooms',
     description:
-      '查询湖南农业大学空闲教室。不传任何参数时返回可选的教学楼、节次、周次、星期列表；' +
-      '带上 building / week / section / day 四个参数则返回该条件下的空闲教室。',
+      '查询湖南农业大学空闲教室。不传 date / nodeId 时返回可选的日期范围、节次（nodes）、校区（campuses）、教学楼（buildings）与教室类型（roomTypes）列表；' +
+      '带上 date 与 nodeId（以及可选的 buildingId / roomTypeCode）则返回该条件下的空闲教室。',
     inputSchema: {
       type: 'object',
       properties: {
-        building: {
+        date: {
           type: 'string',
-          description: '教学楼名称，取值来自上一次不带参数调用的 buildings 列表。',
+          description: '查询日期，格式 yyyy-MM-dd（例如 2026-09-22），范围见 dateRange。',
         },
-        week: {
+        nodeId: {
           type: 'string',
-          description: '第几周（对应接口的 zc 参数），取值来自 weeks 列表。',
+          description: '节次 ID，取值来自不带参数调用返回的 nodes 列表（例如 0102）。',
         },
-        section: {
+        buildingId: {
           type: 'string',
-          description: '节次，取值来自 sections 列表，例如「第一大节」。',
+          description: '可选，教学楼 ID，取值来自 buildings 列表。',
         },
-        day: {
+        roomTypeCode: {
           type: 'string',
-          description: '星期几，取值来自 days 列表的 value 字段，例如「1」表示周一。',
+          description: '可选，教室类型代码，取值来自 roomTypes 列表。',
+        },
+        campusId: {
+          type: 'string',
+          description: '可选，获取可选教学楼列表时按校区 ID 过滤（不传 date/nodeId 时生效）。',
         },
       },
       additionalProperties: false,
     },
     async handler(args, toolContext: ToolContext) {
-      const building = typeof args['building'] === 'string' ? args['building'] : '';
-      const week = typeof args['week'] === 'string' ? args['week'] : '';
-      const section = typeof args['section'] === 'string' ? args['section'] : '';
-      const day = typeof args['day'] === 'string' ? args['day'] : '';
+      const date = typeof args['date'] === 'string' ? args['date'].trim() : '';
+      const nodeId = typeof args['nodeId'] === 'string' ? args['nodeId'].trim() : '';
+      const buildingId = typeof args['buildingId'] === 'string' ? args['buildingId'].trim() : '';
+      const roomTypeCode = typeof args['roomTypeCode'] === 'string' ? args['roomTypeCode'].trim() : '';
+      const campusId = typeof args['campusId'] === 'string' ? args['campusId'].trim() : '';
 
-      if (building === '' || week === '' || section === '' || day === '') {
-        const options = await callRelayApi<any>(toolContext, '/api/academic/classrooms');
+      if (date === '' || nodeId === '') {
+        const optQuery = campusId ? `?campusId=${encodeURIComponent(campusId)}` : '';
+        const options = await callRelayApi<any>(toolContext, `/api/academic/classrooms${optQuery}`);
         return textResult(
-          '请从下列取值中挑选 building / week / section / day 后再次调用：\n' +
+          '请从下列取值中挑选 date / nodeId（以及可选 buildingId / roomTypeCode）后再次调用：\n' +
             JSON.stringify(options, null, 2),
           options,
         );
       }
 
-      const query = new URLSearchParams({ building, week, section, day }).toString();
+      const params: Record<string, string> = { date, nodeId };
+      if (buildingId !== '') params.buildingId = buildingId;
+      if (roomTypeCode !== '') params.roomTypeCode = roomTypeCode;
+      const query = new URLSearchParams(params).toString();
       const res = await callRelayApi<any>(toolContext, `/api/academic/classrooms?${query}`);
       const rows = Array.isArray(res?.classrooms)
         ? res.classrooms

@@ -13,14 +13,10 @@
 
 import { textResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
-import { SessionExpiredError, runWithSession, type SessionContext } from '../auth/session-manager';
 import { encodeForm } from '../auth/http';
-import { exchangeCasTicket, looksLikeLoginPage } from '../school/hunau/cas';
-import { HOSTS, MOBILE_UA, URLS } from '../school/hunau/constants';
+import { HOSTS, MOBILE_UA } from '../school/hunau/constants';
 import { b64ToBytes, bytesToB64 } from '../util/bytes';
 import { callRelayApi } from '../api/client';
-
-const XGXT_HOST = new URL(HOSTS.xgxt).hostname;
 
 const API_HEADERS = {
   Accept: 'application/json, text/javascript, */*; q=0.01',
@@ -53,38 +49,6 @@ const ATTACHMENT_CONTENT_TYPE = 'application/octet-stream';
 
 /** 写请求的超时（与 CookieSession 默认值保持一致）。 */
 const WRITE_TIMEOUT_MS = 20_000;
-
-async function ensureXgxtSession(context: SessionContext): Promise<void> {
-  await exchangeCasTicket(context.session, {
-    serviceUrl: URLS.xgxtCas,
-    expectedHost: XGXT_HOST,
-    sessionCookieName: 'JSESSIONID',
-    upgradeInsecureHosts: [XGXT_HOST],
-  });
-}
-
-/** 请求 xgxt 接口；被踢回登录页时重新换票再试一次。 */
-async function withXgxt<T>(
-  context: SessionContext,
-  call: () => Promise<T>,
-  isExpired: (value: T) => boolean,
-): Promise<T> {
-  await ensureXgxtSession(context);
-  const first = await call();
-  if (!isExpired(first)) return first;
-
-  await exchangeCasTicket(context.session, {
-    serviceUrl: URLS.xgxtCas,
-    expectedHost: XGXT_HOST,
-    sessionCookieName: 'JSESSIONID',
-    upgradeInsecureHosts: [XGXT_HOST],
-  });
-  const second = await call();
-  if (isExpired(second)) {
-    throw new SessionExpiredError('学工系统会话未建立');
-  }
-  return second;
-}
 
 /** 解析 JSON（不限制顶层形状）；拿到 HTML / 302 时视为会话失效。 */
 function parseXgxtAny(status: number, body: string): unknown {
@@ -930,7 +894,7 @@ export function createXgxtTools(): ToolDefinition[] {
       const detail = await callRelayApi(
         toolContext.env,
         toolContext.credentials,
-        `/api/xgxt/questionnaires/detail?taskTime=${encodeURIComponent(taskTimeM)}`,
+        `/api/xgxt/questionnaires/detail?id=${encodeURIComponent(taskTimeM)}`,
       );
       return textResult(JSON.stringify(detail, null, 2), detail as Record<string, unknown>);
     },
@@ -1166,13 +1130,6 @@ export function createXgxtTools(): ToolDefinition[] {
 
       // 5. 已确认：真正提交
       const fields = buildLeaveFields(form, type, region, duration);
-      const attachmentPayload = form.attachment
-        ? {
-            filename: form.attachment.name,
-            contentBase64: bytesToB64(form.attachment.bytes),
-            contentType: form.attachment.contentType,
-          }
-        : undefined;
 
       await callRelayApi(
         toolContext.env,
@@ -1182,7 +1139,12 @@ export function createXgxtTools(): ToolDefinition[] {
           method: "POST",
           body: {
             fields,
-            attachment: attachmentPayload,
+            ...(form.attachment
+              ? {
+                  attachmentBase64: bytesToB64(form.attachment.bytes),
+                  attachmentFilename: form.attachment.name,
+                }
+              : {}),
           },
         },
       );
@@ -1263,7 +1225,7 @@ export function createXgxtTools(): ToolDefinition[] {
       const detail = await callRelayApi<QuestionnaireDetail>(
         toolContext.env,
         toolContext.credentials,
-        `/api/xgxt/questionnaires/detail?taskTime=${encodeURIComponent(matched.taskTimeM)}`,
+        `/api/xgxt/questionnaires/detail?id=${encodeURIComponent(matched.taskTimeM)}`,
       );
       if (!detail.canSubmit) {
         return textResult(`问卷《${detail.title}》当前不可提交（可能已截止）。`);
@@ -1320,8 +1282,8 @@ export function createXgxtTools(): ToolDefinition[] {
         {
           method: "POST",
           body: {
-            taskTime: matched.taskTimeM,
             answers: answersPayload,
+            ks_jgdm: matched.jgM ?? "",
           },
         },
       );
@@ -1336,5 +1298,3 @@ export function createXgxtTools(): ToolDefinition[] {
 
   return [listTool, detailTool, leaveListTool, leaveDetailTool, leaveSubmitTool, questionnaireSubmitTool];
 }
-
-export { looksLikeLoginPage };

@@ -50,5 +50,20 @@
   // DNS 记录与证书；新域名必须同时加进 Turnstile widget 的域名列表，否则验证码失败。
   "routes": [
     { "pattern": "mcp.chilleast.soilzhu.su", "custom_domain": true }
-  ]
+  ],
+  "previews": {
+    "vars": {
+      "TURNSTILE_SITE_KEY": "0x4AAAAAAFWS4a2GjZJuvNbT"
+    },
+    "ratelimits": [
+      {
+        "name": "LOGIN_RATE_LIMITER",
+        "namespace_id": "1001",
+        "simple": {
+          "limit": 10,
+          "period": 60
+        }
+      }
+    ]
+  }
 }

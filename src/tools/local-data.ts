@@ -112,16 +112,16 @@ async function mutateBackup(
   }
 
   const { backup, message } = mutate(loadedBackup);
-  const written = await callRelayApi<{ fileName?: string }>(
+  const written = await callRelayApi<{ filename?: string; fileName?: string }>(
     context.env,
     context.credentials,
     "/api/study/cloudisk/backup",
     {
       method: "POST",
-      body: { payload: backup },
+      body: backup,
     },
   );
-  return `${message}\n（已同步到云端：${written.fileName ?? "backup.json"}，手机 App 下次同步即可看到）`;
+  return `${message}\n（已同步到云端：${written.filename ?? written.fileName ?? "backup.json"}，手机 App 下次同步即可看到）`;
 }
 
 function requireNumber(args: Record<string, unknown>, key: string): number {
@@ -210,11 +210,14 @@ export function createTimetableRuleTool(): ToolDefinition {
       if (action === "list") {
         try {
           const res = await callRelayApi<{
+            localData?: { timetableRules?: unknown[] };
             timetableRules?: unknown[];
             data?: { localData?: { timetableRules?: unknown[] } };
+            filename?: string;
             fileName?: string;
           }>(toolContext.env, toolContext.credentials, "/api/study/cloudisk/backup");
           const rawRules =
+            res.localData?.timetableRules ??
             res.timetableRules ??
             res.data?.localData?.timetableRules ??
             [];
@@ -489,10 +492,15 @@ export async function loadTimetableRules(
 ): Promise<{ rules: TimetableRule[]; note: string | null }> {
   try {
     const res = await callRelayApi<{
+      localData?: { timetableRules?: unknown[] };
       timetableRules?: unknown[];
       data?: { localData?: { timetableRules?: unknown[] } };
     }>(env, credentials, "/api/study/cloudisk/backup");
-    const rawRules = res.timetableRules ?? res.data?.localData?.timetableRules ?? [];
+    const rawRules =
+      res.localData?.timetableRules ??
+      res.timetableRules ??
+      res.data?.localData?.timetableRules ??
+      [];
     const rules = rawRules
       .map(asRule)
       .filter((rule): rule is TimetableRule => rule !== null);
@@ -512,10 +520,15 @@ export async function loadManualHomework(
 ): Promise<{ items: ManualHomework[]; note: string | null }> {
   try {
     const res = await callRelayApi<{
+      localData?: { homework?: unknown[] };
       manualHomework?: unknown[];
       data?: { localData?: { homework?: unknown[] } };
     }>(env, credentials, "/api/study/cloudisk/backup");
-    const rawItems = res.manualHomework ?? res.data?.localData?.homework ?? [];
+    const rawItems =
+      res.localData?.homework ??
+      res.manualHomework ??
+      res.data?.localData?.homework ??
+      [];
     const items = rawItems
       .map(asManualHomework)
       .filter((item): item is ManualHomework => item !== null);

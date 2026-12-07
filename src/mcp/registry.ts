@@ -4,7 +4,7 @@
  */
 
 import type { Env } from '../env';
-import type { Credentials } from '../auth/session-manager';
+import type { Credentials } from '../api/client';
 import type { McpToolDefinition, McpToolResult } from './protocol';
 
 export interface ToolContext {

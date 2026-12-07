@@ -4,15 +4,15 @@
  *
  * 服务端纯无状态模式：
  *   - 服务端不持久化存储用户的用户名、密码或密文。
- *   - /authorize 页面校验用户输入的账号密码能成功登录学校 SSO；
+ *   - /authorize 页面通过 api.chilleast.soilzhu.su/api/auth/login 校验用户账号密码；
  *   - 校验通过后，签发包含加密凭据的自包含临时 code（5分钟有效）；
  *   - /token 端点校验 PKCE 后，返回经 AES-GCM 加密的自包含 access_token（1年有效）；
- *   - 客户端后续调用带上该 Bearer token，由 Worker 临时解密并在内存中转打学校 SSO。
+ *   - 客户端后续调用带上该 Bearer token，由 Worker 解密后通过 api.chilleast.soilzhu.su 业务网关转发请求。
  */
 
 import type { Env } from '../env';
+import { verifyRelayLogin } from '../api/client';
 import { getEffectiveSessionKey, open, seal } from '../auth/crypto-box';
-import { login } from '../auth/hunau-login';
 import { renderAuthorizePage } from './authorize-page';
 import { renderConsentPage } from './consent-page';
 import { decodeTokenCredentials } from './resolve';
@@ -454,9 +454,9 @@ export async function handleAuthorizePost(request: Request, env: Env): Promise<R
     return html(loginPage(env, params, oaId, turnstile.reason), 403);
   }
 
-  // 3. 校验账号密码：实时去学校 SSO 登录一次
+  // 3. 校验账号密码：通过 api.chilleast.soilzhu.su/api/auth/login 校验
   try {
-    await login(oaId, oaKey);
+    await verifyRelayLogin(env, { oaId, oaKey });
   } catch (error) {
     const message = error instanceof Error ? error.message : '登录失败';
     return html(loginPage(env, params, oaId, message), 401);

@@ -36,12 +36,14 @@ function mockSiteverify(success: boolean, times = 1, hostname = 'mcp.test'): voi
     .times(times);
 }
 
-/** 学校侧一律回 500：登录必然失败，用来判断"代码有没有走到登录那一步"。 */
+/** 中转 API 一律回 500：登录必然失败，用来判断"代码有没有走到登录那一步"。 */
 function mockSchoolUnavailable(times = 1): void {
   fetchMock
-    .get('https://sso.hunau.edu.cn')
-    .intercept({ path: /^\/cas\/login/, method: 'GET' })
-    .reply(500, '')
+    .get('https://api.chilleast.soilzhu.su')
+    .intercept({ path: '/api/auth/login', method: 'POST' })
+    .reply(500, JSON.stringify({ ok: false, error: { code: 'internal_error', message: '服务暂不可用' } }), {
+      headers: { 'Content-Type': 'application/json' },
+    })
     .times(times);
 }
 

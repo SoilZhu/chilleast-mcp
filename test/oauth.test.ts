@@ -4,6 +4,7 @@ import { clearRegisteredClients, verifyPkce } from '../src/oauth/endpoints';
 import { renderAuthorizePage } from '../src/oauth/authorize-page';
 import { renderConsentPage } from '../src/oauth/consent-page';
 import * as hunauLogin from '../src/auth/hunau-login';
+import * as apiClient from '../src/api/client';
 import { CookieJar } from '../src/auth/cookies';
 import {
   acquireSession,
@@ -602,11 +603,9 @@ describe('无状态 OAuth 2.0 流程与加密 JWE Bearer 令牌', () => {
 
     // 3. 用户在 /authorize 提交账号密码
     mockSiteverify(true);
-    const loginSpy = vi.spyOn(hunauLogin, 'login').mockResolvedValue({
-      jar: new CookieJar(),
-      identity: { username: TEST_OA_ID, realName: '张三' },
-      requestCount: 7,
-      elapsedMs: 100,
+    const loginSpy = vi.spyOn(apiClient, 'verifyRelayLogin').mockResolvedValue({
+      student: { username: TEST_OA_ID, realName: '张三' },
+      token: 'mock-relay-session-token',
     });
 
     const authForm = new URLSearchParams({
@@ -629,8 +628,11 @@ describe('无状态 OAuth 2.0 流程与加密 JWE Bearer 令牌', () => {
       redirect: 'manual',
     });
 
-    // 确保调用了学校 SSO 验证
-    expect(loginSpy).toHaveBeenCalledWith(TEST_OA_ID, TEST_OA_KEY);
+    // 确保调用了 api.chilleast.soilzhu.su 登录验证
+    expect(loginSpy).toHaveBeenCalledWith(expect.anything(), {
+      oaId: TEST_OA_ID,
+      oaKey: TEST_OA_KEY,
+    });
 
     // 阶段一验证成功：返回 200 并渲染 Consent 确认屏
     expect(authRes.status).toBe(200);
@@ -731,11 +733,9 @@ describe('无状态 OAuth 2.0 流程与加密 JWE Bearer 令牌', () => {
     const { challenge } = await makePkce();
 
     mockSiteverify(true);
-    vi.spyOn(hunauLogin, 'login').mockResolvedValue({
-      jar: new CookieJar(),
-      identity: { username: TEST_OA_ID, realName: '张三' },
-      requestCount: 7,
-      elapsedMs: 100,
+    vi.spyOn(apiClient, 'verifyRelayLogin').mockResolvedValue({
+      student: { username: TEST_OA_ID, realName: '张三' },
+      token: 'mock-relay-session-token',
     });
 
     const authForm = new URLSearchParams({
@@ -792,7 +792,9 @@ describe('无状态 OAuth 2.0 流程与加密 JWE Bearer 令牌', () => {
     const { challenge } = await makePkce();
 
     mockSiteverify(true);
-    vi.spyOn(hunauLogin, 'login').mockRejectedValue(new hunauLogin.LoginError('账号或密码错误'));
+    vi.spyOn(apiClient, 'verifyRelayLogin').mockRejectedValue(
+      new apiClient.ApiError('账号或密码错误', 401, 'auth_rejected'),
+    );
 
     const authForm = new URLSearchParams({
       response_type: 'code',
