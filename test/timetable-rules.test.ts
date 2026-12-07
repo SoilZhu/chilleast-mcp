@@ -9,8 +9,8 @@ import {
   referencedWeeks,
   rulesForWeek,
   type TimetableRule,
-} from '../src/school/hunau/timetable-rules';
-import type { TimetableCourse } from '../src/school/hunau/ydjwxt';
+} from '../src/domain/timetable-rules';
+import type { TimetableCourse } from '../src/domain/academic';
 
 function course(partial: Partial<TimetableCourse> & { name: string }): TimetableCourse {
   return {

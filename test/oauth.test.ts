@@ -3,18 +3,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearRegisteredClients, verifyPkce } from '../src/oauth/endpoints';
 import { renderAuthorizePage } from '../src/oauth/authorize-page';
 import { renderConsentPage } from '../src/oauth/consent-page';
-import * as hunauLogin from '../src/auth/hunau-login';
 import * as apiClient from '../src/api/client';
-import { CookieJar } from '../src/auth/cookies';
-import {
-  acquireSession,
-  clearRamSessionCache,
-  invalidateSession,
-  ramSessionCacheSize,
-  runWithSession,
-} from '../src/auth/session-manager';
 import { decodeTokenCredentials } from '../src/oauth/resolve';
-import { getEffectiveSessionKey, seal } from '../src/auth/crypto-box';
+import { getEffectiveSessionKey, seal } from '../src/oauth/crypto-box';
 
 beforeAll(() => {
   fetchMock.activate();
@@ -23,7 +14,6 @@ beforeAll(() => {
 
 afterEach(() => {
   fetchMock.assertNoPendingInterceptors();
-  clearRamSessionCache();
   clearRegisteredClients();
   vi.restoreAllMocks();
 });
@@ -847,82 +837,5 @@ describe('无状态 OAuth 2.0 流程与加密 JWE Bearer 令牌', () => {
       getEffectiveSessionKey(env),
     );
     expect(await decodeTokenCredentials(env, expiredToken)).toBeNull();
-  });
-});
-
-describe('内存 RAM 会话防抖缓存机制', () => {
-  const TEST_OA_ID = '20230001';
-  const TEST_OA_KEY = 'mypassword123';
-
-  it('首次调用走 SSO 登录，后续并发/连续调用直接复用内存 Cookie', async () => {
-    const loginSpy = vi.spyOn(hunauLogin, 'login').mockResolvedValue({
-      jar: new CookieJar(),
-      identity: { username: TEST_OA_ID, realName: '张三' },
-      requestCount: 7,
-      elapsedMs: 100,
-    });
-
-    expect(ramSessionCacheSize()).toBe(0);
-
-    // 第 1 次调用：触发真实 SSO 登录
-    const session1 = await acquireSession(env, { oaId: TEST_OA_ID, oaKey: TEST_OA_KEY });
-    expect(session1.didLogin).toBe(true);
-    expect(loginSpy).toHaveBeenCalledTimes(1);
-    expect(ramSessionCacheSize()).toBe(1);
-
-    // 第 2 次调用：直接命中内存缓存，无需再次打学校 SSO（不消耗网络请求，防止风控）
-    const session2 = await acquireSession(env, { oaId: TEST_OA_ID, oaKey: TEST_OA_KEY });
-    expect(session2.didLogin).toBe(false);
-    expect(session2.identity?.realName).toBe('张三');
-    expect(loginSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('会话失效时触发 invalidateSession，下一次调用重新走 SSO', async () => {
-    const loginSpy = vi.spyOn(hunauLogin, 'login').mockResolvedValue({
-      jar: new CookieJar(),
-      identity: { username: TEST_OA_ID, realName: '张三' },
-      requestCount: 7,
-      elapsedMs: 100,
-    });
-    const creds = { oaId: TEST_OA_ID, oaKey: TEST_OA_KEY };
-
-    const first = await acquireSession(env, creds);
-    expect(first.didLogin).toBe(true);
-    expect(loginSpy).toHaveBeenCalledTimes(1);
-
-    // 模拟会话失效
-    await invalidateSession(env, creds);
-    expect(ramSessionCacheSize()).toBe(0);
-
-    // 重新发起学校 SSO
-    const second = await acquireSession(env, creds);
-    expect(second.didLogin).toBe(true);
-    expect(loginSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('runWithSession 在内存中执行并支持自动持久化新 Cookie', async () => {
-    vi.spyOn(hunauLogin, 'login').mockResolvedValue({
-      jar: new CookieJar(),
-      identity: { username: TEST_OA_ID, realName: '张三' },
-      requestCount: 7,
-      elapsedMs: 100,
-    });
-    const creds = { oaId: TEST_OA_ID, oaKey: TEST_OA_KEY };
-
-    const result = await runWithSession(env, creds, async (ctx) => {
-      // 模拟工具调用期间写入新的子系统 Cookie
-      ctx.session.jar.absorb('https://jwxt.hunau.edu.cn', ['subsystem_token=abc123xyz; Path=/']);
-      return { ok: true, name: ctx.identity?.realName };
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.name).toBe('张三');
-
-    // 再次获取，内存里的 CookieJar 包含新加的 Cookie
-    const next = await acquireSession(env, creds);
-    expect(next.didLogin).toBe(false);
-    expect(next.session.jar.getCookieHeader('https://jwxt.hunau.edu.cn')).toContain(
-      'subsystem_token=abc123xyz',
-    );
   });
 });

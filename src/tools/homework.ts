@@ -8,7 +8,7 @@ import type { ToolContext, ToolDefinition } from '../mcp/registry';
 import { callRelayApi } from '../api/client';
 import {
   parseHomeworkFilter,
-} from '../school/hunau/homework-model';
+} from '../domain/homework-model';
 
 export function createHomeworkTools(): ToolDefinition[] {
   const queryHomework: ToolDefinition = {

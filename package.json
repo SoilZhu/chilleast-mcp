@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "ChillEast MCP serverless — 湖南农业大学校园服务 MCP Server (Cloudflare Workers)",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
@@ -10,10 +11,13 @@
     "deploy:dry": "wrangler deploy --dry-run --outdir=dist",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
     "@cloudflare/vitest-pool-workers": "^0.9.0",
     "@cloudflare/workers-types": "^5.0.0",
     "typescript": "^5.6.0",

@@ -6,7 +6,7 @@
 import { textResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
 import { callRelayApi } from '../api/client';
-import type { TimetableWeek } from '../school/hunau/ydjwxt';
+import type { TimetableWeek } from '../domain/academic';
 
 const SEMESTER_ID_KEYS = [
   'semester',

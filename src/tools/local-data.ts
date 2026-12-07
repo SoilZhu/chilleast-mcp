@@ -14,14 +14,14 @@ import {
   withManualHomework,
   withTimetableRules,
   type BackupDocument,
-} from "../school/hunau/backup";
+} from "../domain/backup";
 import {
   buildCustomCourseRule,
   buildRescheduleRule,
   buildSuspensionRule,
   weekdayName,
   type TimetableRule,
-} from "../school/hunau/timetable-rules";
+} from "../domain/timetable-rules";
 
 /** 手工（用户自己加的）作业条目，字段与 Dart `HomeworkModel.toJson` 对齐。 */
 interface ManualHomework {

@@ -1,6 +1,6 @@
 import { fetchMock, SELF } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { credentialFingerprint } from '../src/auth/crypto-box';
+import { credentialFingerprint } from '../src/oauth/crypto-box';
 
 /**
  * `/authorize` 的防滥用：守的是「这个服务不会被当成校园密码爆破器」——

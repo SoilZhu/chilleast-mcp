@@ -12,7 +12,7 @@
 
 import type { Env } from '../env';
 import { verifyRelayLogin } from '../api/client';
-import { getEffectiveSessionKey, open, seal } from '../auth/crypto-box';
+import { getEffectiveSessionKey, open, seal } from './crypto-box';
 import { renderAuthorizePage } from './authorize-page';
 import { renderConsentPage } from './consent-page';
 import { decodeTokenCredentials } from './resolve';

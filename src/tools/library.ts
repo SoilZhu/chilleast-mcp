@@ -12,17 +12,15 @@ import { errorResult, textResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
 import { callRelayApi } from '../api/client';
 import {
-  fullRoomName,
-  reserveStatusLabel,
-  type SeatReserve,
-} from '../school/hunau/library';
-import {
   DEFAULT_MAX_PAGES,
   MAX_PAGE_LIMIT,
   SEARCH_TYPES,
   effectiveCatalogItems,
+  fullRoomName,
   holdingIsAvailable,
-} from '../school/hunau/library-book';
+  reserveStatusLabel,
+  type SeatReserve,
+} from '../domain/library';
 import {
   availableReserveDays,
   availableStartSlots,
@@ -32,7 +30,7 @@ import {
   formatHourMinute,
   isValidRange,
   normalizeFloor,
-} from '../school/hunau/library-time';
+} from '../domain/library-time';
 
 function strArg(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -576,7 +574,7 @@ function createBookDetailTool(): ToolDefinition {
     },
     async handler(args, ctx: ToolContext) {
       let detailParam = strArg(args['detailParam']);
-      let title = strArg(args['title']);
+      const title = strArg(args['title']);
 
       try {
         if (detailParam === '') {

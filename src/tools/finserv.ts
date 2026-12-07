@@ -8,12 +8,11 @@
 
 import { textResult, type McpToolResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
-import { getEffectiveSessionKey, open, seal } from '../auth/crypto-box';
+import { getEffectiveSessionKey, open, seal } from '../oauth/crypto-box';
 import { callRelayApi } from '../api/client';
 import {
   displayRoomName,
   isHashedRoomName,
-  resolveElectricityTarget,
   resolveTransactionRange,
   roomNameFromAccount,
   type CardTransaction,
@@ -24,7 +23,7 @@ import {
   type ElectricityRoom,
   type ElectricityTarget,
   type FinServCardInfo,
-} from '../school/hunau/finserv';
+} from '../domain/finserv';
 
 function readString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -437,6 +436,7 @@ async function electricityHandler(
     const roundedAmount = Math.round(amount);
     const cardRaw = await callRelayApi<any>(toolContext, '/api/campus/card');
     const card: FinServCardInfo = {
+      openid: String(cardRaw.openid ?? ''),
       name: cardRaw.name,
       idserial: cardRaw.idserial,
       balance: typeof cardRaw.balance === 'number' ? cardRaw.balance.toFixed(2) : String(cardRaw.balance ?? '0.00'),
@@ -651,7 +651,7 @@ async function transactionsHandler(
   const recordsQuery = new URLSearchParams({
     beginDate: range.beginDate,
     endDate: range.endDate,
-    ...(range.tradeCode ? { tradeType: range.tradeCode } : {}),
+    ...(range.tradeType ? { tradeType: range.tradeType } : {}),
   }).toString();
   const rawRecords = await callRelayApi<any[]>(
     toolContext,

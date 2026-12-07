@@ -6,7 +6,7 @@
 
 import type { Env } from '../env';
 import type { Credentials } from '../api/client';
-import { getEffectiveSessionKey, open } from '../auth/crypto-box';
+import { getEffectiveSessionKey, open } from './crypto-box';
 
 export interface ResolvedToken {
   credentials: Credentials;
