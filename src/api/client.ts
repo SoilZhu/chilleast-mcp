@@ -6,9 +6,12 @@
  */
 
 import type { Env } from '../env';
-import type { Credentials } from '../auth/session-manager';
 import type { ToolContext } from '../mcp/registry';
-import { getEffectiveSessionKey, seal } from '../auth/crypto-box';
+
+export interface Credentials {
+  oaId: string;
+  oaKey: string;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -28,64 +31,72 @@ export function getApiBaseUrl(env?: Env): string {
   return url.replace(/\/+$/, '');
 }
 
-/** 默认 Token 有效期：30 天 */
-const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-export async function createStatelessToken(
-  env: Env,
-  credentials: Credentials,
-  ttlMs = TOKEN_TTL_MS,
-): Promise<string> {
-  const payload = {
-    oaId: credentials.oaId.trim(),
-    oaKey: credentials.oaKey,
-    exp: Date.now() + ttlMs,
-  };
-  const jsonStr = JSON.stringify(payload);
-  const sealed = await seal(jsonStr, getEffectiveSessionKey(env));
-  return sealed.replace(/\+/g, '-').replace(/\//g, '_');
-}
-
 const tokenCache = new Map<string, { token: string; exp: number }>();
 
-export async function getRelayToken(context: { env: Env; credentials: Credentials }): Promise<string> {
-  const cacheKey = `${context.credentials.oaId.trim()}:${context.credentials.oaKey}`;
-  const cached = tokenCache.get(cacheKey);
-  if (cached && cached.exp > Date.now() + 60_000) {
-    return cached.token;
-  }
+function getTokenCacheKey(env: Env, credentials: Credentials): string {
+  return `${getApiBaseUrl(env)}:${credentials.oaId.trim()}:${credentials.oaKey}`;
+}
 
-  // 1. 如果本地配置了合法的 SESSION_KEY，直接本地签署，零开销自包含 Token
-  if (context.env.SESSION_KEY && context.env.SESSION_KEY.length >= 32) {
-    try {
-      const token = await createStatelessToken(context.env, context.credentials);
-      tokenCache.set(cacheKey, { token, exp: Date.now() + 24 * 3600 * 1000 });
-      return token;
-    } catch {
-      // 密钥异常时回退到远程登录
-    }
+export function clearRelayTokenCache(env?: Env, credentials?: Credentials): void {
+  if (env && credentials) {
+    tokenCache.delete(getTokenCacheKey(env, credentials));
+  } else {
+    tokenCache.clear();
   }
+}
 
-  // 2. 本地无密钥或签署失败时，走 /api/auth/login 换取 Token
-  const baseUrl = getApiBaseUrl(context.env);
-  const res = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      oaId: context.credentials.oaId,
-      oaKey: context.credentials.oaKey,
-    }),
-  });
+export async function verifyRelayLogin(
+  env: Env,
+  credentials: Credentials,
+): Promise<{ student?: unknown; token: string }> {
+  const baseUrl = getApiBaseUrl(env);
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        oaId: credentials.oaId.trim(),
+        oaKey: credentials.oaKey,
+      }),
+    });
+  } catch (err) {
+    throw new ApiError(
+      `请求 ${baseUrl} 失败: ${err instanceof Error ? err.message : String(err)}`,
+      0,
+      'network_error',
+    );
+  }
 
   const body = (await res.json().catch(() => null)) as any;
-  if (!res.ok || !body?.ok || !body?.data?.token) {
-    const message = body?.error?.message || `身份认证失败 (${res.status})`;
+  const headerToken = res.headers.get('x-client-session')?.trim();
+  const token = headerToken || (typeof body?.data?.token === 'string' ? body.data.token.trim() : '');
+  if (!res.ok || body?.ok === false || !token) {
+    const message = body?.error?.message || body?.message || `身份认证失败 (${res.status})`;
     const code = body?.error?.code || 'auth_failed';
     throw new ApiError(message, res.status, code);
   }
 
-  const token = body.data.token as string;
-  tokenCache.set(cacheKey, { token, exp: Date.now() + 24 * 3600 * 1000 });
+  tokenCache.set(getTokenCacheKey(env, credentials), {
+    token,
+    exp: Date.now() + 24 * 3600 * 1000,
+  });
+  return { student: body?.data?.student, token };
+}
+
+export async function getRelayToken(
+  context: { env: Env; credentials: Credentials },
+  options?: { forceRefresh?: boolean },
+): Promise<string> {
+  const cacheKey = getTokenCacheKey(context.env, context.credentials);
+  if (!options?.forceRefresh) {
+    const cached = tokenCache.get(cacheKey);
+    if (cached && cached.exp > Date.now() + 60_000) {
+      return cached.token;
+    }
+  }
+
+  const { token } = await verifyRelayLogin(context.env, context.credentials);
   return token;
 }
 
@@ -115,39 +126,64 @@ export async function callRelayApi<T = any>(
     options = arg4 || {};
   }
 
-  const token = await getRelayToken({ env, credentials });
   const baseUrl = getApiBaseUrl(env);
   const url = path.startsWith('http://') || path.startsWith('https://')
     ? path
     : `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
 
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  if (!headers.has('Content-Type') && options.method && options.method !== 'GET') {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  if (options.body && typeof options.body === 'object' && !(options.body instanceof FormData) && !(options.body instanceof ArrayBuffer) && !(options.body instanceof Uint8Array)) {
+  if (
+    options.body &&
+    typeof options.body === 'object' &&
+    !(options.body instanceof FormData) &&
+    !(options.body instanceof ArrayBuffer) &&
+    !(options.body instanceof Uint8Array)
+  ) {
     options = {
       ...options,
       body: JSON.stringify(options.body),
     };
   }
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...options,
-      headers,
+  const doFetch = async (token: string): Promise<Response> => {
+    const headers = new Headers(options.headers || {});
+    if (!headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (!headers.has('X-Client-Session')) {
+      headers.set('X-Client-Session', token);
+    }
+    if (!headers.has('Content-Type') && options.method && options.method !== 'GET') {
+      headers.set('Content-Type', 'application/json');
+    }
+    try {
+      return await fetch(url, {
+        ...options,
+        headers,
+      });
+    } catch (err) {
+      throw new ApiError(
+        `请求 api.chilleast.soilzhu.su 失败: ${err instanceof Error ? err.message : String(err)}`,
+        0,
+        'network_error',
+      );
+    }
+  };
+
+  let token = await getRelayToken({ env, credentials });
+  let response = await doFetch(token);
+
+  if (response.status === 401) {
+    clearRelayTokenCache(env, credentials);
+    token = await getRelayToken({ env, credentials }, { forceRefresh: true });
+    response = await doFetch(token);
+  }
+
+  const updatedToken = response.headers.get('x-client-session')?.trim();
+  if (updatedToken) {
+    tokenCache.set(getTokenCacheKey(env, credentials), {
+      token: updatedToken,
+      exp: Date.now() + 24 * 3600 * 1000,
     });
-  } catch (err) {
-    throw new ApiError(
-      `请求 api.chilleast.soilzhu.su 失败: ${err instanceof Error ? err.message : String(err)}`,
-      0,
-      'network_error',
-    );
   }
 
   let body: any;
