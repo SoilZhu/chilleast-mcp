@@ -100,16 +100,20 @@ export async function getRelayToken(
   return token;
 }
 
+export interface RelayRequestInit extends Omit<RequestInit, 'body'> {
+  body?: BodyInit | Record<string, unknown> | unknown[] | null;
+}
+
 export async function callRelayApi<T = any>(
   arg1: ToolContext | { env: Env; credentials: Credentials } | Env,
   arg2: string | Credentials,
-  arg3?: RequestInit | string,
-  arg4?: RequestInit,
+  arg3?: RelayRequestInit | string,
+  arg4?: RelayRequestInit,
 ): Promise<T> {
   let env: Env;
   let credentials: Credentials;
   let path: string;
-  let options: RequestInit = {};
+  let options: RelayRequestInit = {};
 
   if (typeof arg2 === 'string') {
     // callRelayApi(context, path, options)
@@ -117,7 +121,7 @@ export async function callRelayApi<T = any>(
     env = ctx.env;
     credentials = ctx.credentials;
     path = arg2;
-    options = (arg3 as RequestInit) || {};
+    options = (arg3 as RelayRequestInit) || {};
   } else {
     // callRelayApi(env, credentials, path, options)
     env = arg1 as Env;
@@ -131,6 +135,7 @@ export async function callRelayApi<T = any>(
     ? path
     : `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
 
+  let fetchOptions: RequestInit = options as RequestInit;
   if (
     options.body &&
     typeof options.body === 'object' &&
@@ -138,26 +143,26 @@ export async function callRelayApi<T = any>(
     !(options.body instanceof ArrayBuffer) &&
     !(options.body instanceof Uint8Array)
   ) {
-    options = {
-      ...options,
+    fetchOptions = {
+      ...(options as RequestInit),
       body: JSON.stringify(options.body),
     };
   }
 
   const doFetch = async (token: string): Promise<Response> => {
-    const headers = new Headers(options.headers || {});
+    const headers = new Headers(fetchOptions.headers || {});
     if (!headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${token}`);
     }
     if (!headers.has('X-Client-Session')) {
       headers.set('X-Client-Session', token);
     }
-    if (!headers.has('Content-Type') && options.method && options.method !== 'GET') {
+    if (!headers.has('Content-Type') && fetchOptions.method && fetchOptions.method !== 'GET') {
       headers.set('Content-Type', 'application/json');
     }
     try {
       return await fetch(url, {
-        ...options,
+        ...fetchOptions,
         headers,
       });
     } catch (err) {

@@ -7,7 +7,7 @@ import { textResult } from '../mcp/protocol';
 import type { McpToolResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
 import { callRelayApi } from '../api/client';
-import { isCurrentSemester } from '../school/hunau/chaoxing-study';
+import { isCurrentSemester } from '../domain/academic';
 
 const EXAM_INPUT_SCHEMA = {
   type: 'object',

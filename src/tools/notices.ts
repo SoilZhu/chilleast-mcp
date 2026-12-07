@@ -5,7 +5,6 @@
 
 import { textResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
-import { SessionExpiredError } from '../auth/session-manager';
 import { callRelayApi } from '../api/client';
 
 export interface RawNotice {
@@ -76,28 +75,6 @@ export function normalizeNotice(notice: RawNotice): Record<string, unknown> {
     ...(rawCountAll === null ? {} : { recipientCount: rawCountAll }),
     ...(rawCountRead === null ? {} : { readCount: rawCountRead }),
   };
-}
-
-export function parseJsonOrExpire(body: string): Record<string, unknown> {
-  const trimmed = body.trim();
-  if (trimmed.startsWith('<')) {
-    throw new SessionExpiredError('超星会话已失效（返回了 HTML 而不是 JSON）');
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    throw new SessionExpiredError('超星接口返回了无法解析的响应体');
-  }
-  if (typeof parsed !== 'object' || parsed === null) {
-    throw new SessionExpiredError('超星接口返回了畸形响应体');
-  }
-  const record = parsed as Record<string, unknown>;
-  const msg = typeof record['msg'] === 'string' ? record['msg'] : '';
-  if (msg.includes('未登录') || msg.includes('重新登录') || msg.includes('登陆')) {
-    throw new SessionExpiredError(`超星会话已失效（接口提示：${msg}）`);
-  }
-  return record;
 }
 
 export function createNoticeTools(): ToolDefinition[] {

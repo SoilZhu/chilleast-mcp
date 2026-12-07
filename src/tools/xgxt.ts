@@ -13,27 +13,8 @@
 
 import { textResult } from '../mcp/protocol';
 import type { ToolContext, ToolDefinition } from '../mcp/registry';
-import { encodeForm } from '../auth/http';
-import { HOSTS, MOBILE_UA } from '../school/hunau/constants';
 import { b64ToBytes, bytesToB64 } from '../util/bytes';
 import { callRelayApi } from '../api/client';
-
-const API_HEADERS = {
-  Accept: 'application/json, text/javascript, */*; q=0.01',
-  'X-Requested-With': 'XMLHttpRequest',
-  Referer: `${HOSTS.xgxt}/wap/menu/fwk/wjdc/stu/xs_wjdc`,
-  'User-Agent': MOBILE_UA,
-};
-
-/**
- * 请假接口的请求头：Accept / Referer 与问卷不同（照 Dart `LeaveService._headers`），
- * 其余复用 API_HEADERS。
- */
-const LEAVE_HEADERS = {
-  ...API_HEADERS,
-  Accept: '*/*',
-  Referer: `${HOSTS.xgxt}/wap/menu/student/leave/qjsq`,
-};
 
 /**
  * 附件大小上限。
@@ -43,64 +24,6 @@ const LEAVE_HEADERS = {
  * 需要更大附件时请先压缩，或由用户在 App 内自行上传。
  */
 const MAX_ATTACHMENT_BYTES = 1024 * 1024;
-
-/** multipart 里文件 part 的 Content-Type（Dio MultipartFile.fromFile 的默认值）。 */
-const ATTACHMENT_CONTENT_TYPE = 'application/octet-stream';
-
-/** 写请求的超时（与 CookieSession 默认值保持一致）。 */
-const WRITE_TIMEOUT_MS = 20_000;
-
-/** 解析 JSON（不限制顶层形状）；拿到 HTML / 302 时视为会话失效。 */
-function parseXgxtAny(status: number, body: string): unknown {
-  if ([301, 302, 303, 307, 308].includes(status)) {
-    throw new SessionExpiredError('学工系统会话已失效');
-  }
-  const trimmed = body.trim();
-  if (trimmed.startsWith('<')) {
-    throw new SessionExpiredError('学工系统返回了登录页');
-  }
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    throw new SessionExpiredError('学工系统返回了无法解析的内容');
-  }
-}
-
-/** 解析 JSON；拿到 HTML / 302 时视为会话失效。 */
-function parseXgxtJson(status: number, body: string): Record<string, unknown> {
-  const parsed = parseXgxtAny(status, body);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new SessionExpiredError('学工系统返回了无法解析的内容');
-  }
-  return parsed as Record<string, unknown>;
-}
-
-/** 解析顶层 JSON 数组（请假类别 / 省市县接口返回数组，不能用 parseXgxtJson）。 */
-function parseXgxtArray(status: number, body: string): unknown[] {
-  const parsed = parseXgxtAny(status, body);
-  if (!Array.isArray(parsed)) {
-    throw new SessionExpiredError('学工系统返回了非预期的数据结构');
-  }
-  return parsed;
-}
-
-function normalizeItem(row: Record<string, unknown>): Record<string, unknown> {
-  const value = (key: string): string => {
-    const raw = row[key];
-    return raw === undefined || raw === null ? '' : String(raw);
-  };
-  return {
-    dm: value('DM'),
-    title: value('MC'),
-    startTime: value('KSSJ'),
-    endTime: value('JSSJ'),
-    taskTimeM: value('TASK_TIME_M'),
-    done: value('DONE_IND'),
-    flag: value('FLAG'),
-    status: value('ZT'),
-    auditStatus: value('SHZT'),
-  };
-}
 
 // ---- 通用小工具 ----
 
@@ -114,59 +37,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 宽松取字符串：null / undefined -> ''，其余走 String()。 */
 function asText(value: unknown): string {
   return value === undefined || value === null ? '' : String(value);
-}
-
-function toInt(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
-  const parsed = Number.parseInt(asText(value).trim(), 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function stampQuery(): URLSearchParams {
-  return new URLSearchParams({ _t_s_: String(Date.now()) });
-}
-
-/** 写接口的失败原因：服务端放在 errorInfoList（数组）或 msg 里（Dart 同款顺序）。 */
-function submitFailureMessage(data: Record<string, unknown>): string {
-  const errors = data['errorInfoList'];
-  if (Array.isArray(errors) && errors.length > 0) {
-    const first = asText(errors[0]).trim();
-    if (first !== '') return first;
-  }
-  const message = asText(data['msg']).trim();
-  return message === '' ? '提交失败，请稍后重试' : message;
-}
-
-/** xgxt GET + 解析对象；会话失效时由 withXgxt 换票重试一次。 */
-async function xgxtGetJson(
-  context: SessionContext,
-  url: string,
-  headers: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  return await withXgxt(
-    context,
-    async () => {
-      const response = await context.session.get(url, { follow: false, headers });
-      return parseXgxtJson(response.status, response.body);
-    },
-    () => false, // parseXgxtJson 已经会把登录页当成失效抛出
-  );
-}
-
-/** xgxt GET + 解析顶层数组（请假类别 / 省市县接口）。 */
-async function xgxtGetArray(
-  context: SessionContext,
-  url: string,
-  headers: Record<string, string>,
-): Promise<unknown[]> {
-  return await withXgxt(
-    context,
-    async () => {
-      const response = await context.session.get(url, { follow: false, headers });
-      return parseXgxtArray(response.status, response.body);
-    },
-    () => false,
-  );
 }
 
 // ---- 请假（leave）纯逻辑 ----
@@ -239,6 +109,7 @@ export function parseMinuteStamp(text: string): number | null {
 /** 去掉文件名里会破坏 multipart 头的字符（换行 / 引号 / 路径分隔符）。 */
 export function sanitizeAttachmentName(name: string): string {
   // 先截断再跑正则，避免超长文件名把 CPU 花在替换上
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional filename sanitization
   const cleaned = name.slice(0, 256).replace(/[\u0000-\u001f\u007f"\\/]/g, '').trim();
   if (cleaned === '') return 'attachment';
   return cleaned.slice(0, 128);
@@ -362,15 +233,6 @@ export function validateLeaveInput(args: Record<string, unknown>): Validation<Le
   };
 }
 
-/** `content/json/selects` 返回顶层数组：`[{id, text}]`。 */
-export function parseLeaveDict(data: unknown): LeaveDictItem[] {
-  if (!Array.isArray(data)) return [];
-  return data
-    .filter(isRecord)
-    .map((item) => ({ id: asText(item['id']), name: asText(item['text']) }))
-    .filter((item) => item.id !== '' || item.name !== '');
-}
-
 /** 类别匹配：先精确（id 或名称），再双向包含 —— 与 Dart leave_tool 同款策略。 */
 export function matchLeaveDict(
   items: readonly LeaveDictItem[],
@@ -385,40 +247,6 @@ export function matchLeaveDict(
     if (item.name !== '' && (item.name.includes(wanted) || wanted.includes(item.name))) return item;
   }
   return null;
-}
-
-/** `content/json/selects/wap/ssx` 返回省市县三层树：`[{id, text, children}]`。 */
-export function parseRegionNodes(data: unknown): LeaveRegionNode[] {
-  if (!Array.isArray(data)) return [];
-  return data.filter(isRecord).map((node) => ({
-    id: asText(node['id']),
-    name: asText(node['text']),
-    children: parseRegionNodes(node['children']),
-  }));
-}
-
-/** 地区匹配：先精确（id 或名称），再双向包含 —— 与 Dart `_matchRegion` 一致。 */
-export function matchRegionNode(
-  nodes: readonly LeaveRegionNode[],
-  keyword: string,
-): LeaveRegionNode | null {
-  const wanted = keyword.trim();
-  if (wanted === '') return null;
-  for (const node of nodes) {
-    if (node.id === wanted || node.name === wanted) return node;
-  }
-  for (const node of nodes) {
-    if (node.name !== '' && (node.name.includes(wanted) || wanted.includes(node.name))) return node;
-  }
-  return null;
-}
-
-/** `content/student/leave/calculate` 返回 `{day, hour}`。 */
-export function parseLeaveDuration(data: Record<string, unknown>): LeaveDuration {
-  return {
-    days: Math.max(toInt(data['day']), 0),
-    hours: Math.max(toInt(data['hour']), 0),
-  };
 }
 
 /**
@@ -457,85 +285,6 @@ export function buildLeaveFields(
     qjLocationZb: '',
     operationType: 'Create',
     id: '',
-  };
-}
-
-/**
- * 有附件时构造 multipart 表单：文本字段在前、文件 part 收尾，顺序与 Dart
- * `FormData.fromMap({...fields, pathFile: MultipartFile})` 一致。
- * JS 的 FormData 不像 Dart Map 那样同名前值会被覆盖，所以必须先剔除
- * `pathFile` 的空字符串，否则服务端会收到两个 pathFile part。
- */
-export function buildLeaveMultipartForm(
-  fields: Readonly<Record<string, string>>,
-  attachment: LeaveAttachment,
-): FormData {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) {
-    if (key === 'pathFile') continue;
-    form.append(key, value);
-  }
-  form.append(
-    'pathFile',
-    new Blob([attachment.bytes], { type: ATTACHMENT_CONTENT_TYPE }),
-    attachment.name,
-  );
-  return form;
-}
-
-/**
- * 带附件的提交必须走 multipart。直接复用 `CookieSession`：
- * 它本来就会带上 Cookie 罐的 Cookie、并把每一跳的 Set-Cookie 落回罐子，
- * 且 `follow: false` 与 Dart 的 `followRedirects: false` 一致 ——
- * 302 要能被上层识别成"会话失效"而不是被跟着跳进登录页。
- *
- * 导出仅为单测覆盖（见 test/xgxt-leave.test.ts），业务代码只在 submit_leave 里用它。
- */
-export async function postMultipartWithJar(
-  context: SessionContext,
-  url: string,
-  form: FormData,
-): Promise<{ status: number; body: string }> {
-  const response = await context.session.request(url, {
-    method: 'POST',
-    body: form,
-    follow: false,
-    headers: LEAVE_HEADERS,
-    timeoutMs: WRITE_TIMEOUT_MS,
-  });
-  return { status: response.status, body: response.body };
-}
-
-/** 列表行 -> 对外结构；字段与 Dart `leave_tool._formatRecord` 对齐（多一个 hasFile）。 */
-export function formatLeaveRecord(row: Record<string, unknown>): Record<string, unknown> {
-  const auditStatus = asText(row['SHZT']);
-  const auditStatusName = asText(row['SHZTMC']);
-  const auditResultName = asText(row['SHJGMC']);
-  let status = auditStatusName;
-  if (status === '') {
-    if (auditStatus === '0') status = '待审核';
-    else if (auditStatus === '8') status = '审核中';
-    else if (auditStatus === '9') status = auditResultName === '' ? '已审核' : `已审核·${auditResultName}`;
-    else status = '状态未知';
-  } else if (auditStatus === '9' && auditResultName !== '') {
-    status = `${auditStatusName}·${auditResultName}`;
-  }
-
-  const days = toInt(row['TS']);
-  const hours = toInt(row['HOUR']);
-  const startTime = asText(row['KSSJ']);
-  const endTime = asText(row['JSSJ']);
-  return {
-    id: asText(row['ID']),
-    type: asText(row['LXMC']),
-    timeRange: startTime === '' || endTime === '' ? '' : `${startTime} ~ ${endTime}`,
-    startTime,
-    endTime,
-    duration: `${days > 0 ? `${days}天` : ''}${hours > 0 ? `${hours}小时` : ''}`,
-    reason: asText(row['QJSY']),
-    status,
-    canDelete: auditStatus === '0',
-    hasFile: asText(row['HAS_FILE']) === '1',
   };
 }
 
@@ -588,53 +337,6 @@ export interface QuestionnaireItem {
 export interface QuestionnaireAnswerField {
   dm: string;
   values: string[];
-}
-
-/** 列表 aaData -> 模型（字段含义见 Dart questionnaire_models.QuestionnaireItem）。 */
-export function parseQuestionnaireItems(data: Record<string, unknown>): QuestionnaireItem[] {
-  const rows = data['aaData'];
-  if (!Array.isArray(rows)) return [];
-  return rows.filter(isRecord).map((row) => ({
-    dm: asText(row['DM']),
-    title: asText(row['MC']),
-    startTime: asText(row['KSSJ']),
-    endTime: asText(row['JSSJ']),
-    taskTimeM: asText(row['TASK_TIME_M']),
-    doneInd: asText(row['DONE_IND']),
-    zt: asText(row['ZT']),
-    shzt: asText(row['SHZT']),
-  }));
-}
-
-/** 详情 sjvo -> 模型（stList 是题目数组，jgM 是提交时要带的卷子 dm）。 */
-export function parseQuestionnaireDetail(data: Record<string, unknown>): QuestionnaireDetail {
-  const rows = data['stList'];
-  const canSubmitRaw = data['canSubmit'];
-  return {
-    dm: asText(data['dm']),
-    title: asText(data['mc']) !== '' ? asText(data['mc']) : asText(data['sm']),
-    jgM: asText(data['jgM']),
-    canSubmit: canSubmitRaw === undefined || canSubmitRaw === null ? true : asText(canSubmitRaw) === '1',
-    questions: Array.isArray(rows)
-      ? rows.filter(isRecord).map((row) => {
-          const rawOptions = row['stxxList'];
-          return {
-            dm: asText(row['dm']),
-            title: asText(row['stmc']),
-            desc: asText(row['stsm']),
-            stType: asText(row['stType']),
-            txType: asText(row['txType']),
-            required: asText(row['btInd']) === '1',
-            answer: asText(row['jg']),
-            options: Array.isArray(rawOptions)
-              ? rawOptions
-                  .filter(isRecord)
-                  .map((option) => ({ dm: asText(option['dm']), name: asText(option['mc']) }))
-              : [],
-          };
-        })
-      : [],
-  };
 }
 
 export function isQuestionChoice(question: QuestionnaireQuestion): boolean {
@@ -813,27 +515,6 @@ export function resolveQuestionnaireAnswers(
   }
 
   return { ok: true, value: { fields, preview } };
-}
-
-/**
- * 手工拼 urlencoded body：多选题同一个题目 dm 会重复出现多次，与浏览器抓包一致。
- * Dart `QuestionnaireService.submit` 就是这么拼的（用 map 会把重复键吃掉）。
- * 编码走 `encodeForm`（encodeURIComponent，与 Dart Uri.encodeQueryComponent 等价）。
- */
-export function buildQuestionnaireBody(
-  fields: readonly QuestionnaireAnswerField[],
-  jgM: string,
-): string {
-  const entries: Array<[string, string]> = [];
-  for (const field of fields) {
-    if (field.values.length === 0) {
-      entries.push([field.dm, '']);
-      continue;
-    }
-    for (const value of field.values) entries.push([field.dm, value]);
-  }
-  entries.push(['ks_jgdm', jgM], ['wzDz', ''], ['wzZb', ''], ['wzLy', ''], ['operationType', '']);
-  return encodeForm(entries);
 }
 
 export function createXgxtTools(): ToolDefinition[] {
@@ -1283,7 +964,7 @@ export function createXgxtTools(): ToolDefinition[] {
           method: "POST",
           body: {
             answers: answersPayload,
-            ks_jgdm: matched.jgM ?? "",
+            ks_jgdm: detail.jgM ?? "",
           },
         },
       );

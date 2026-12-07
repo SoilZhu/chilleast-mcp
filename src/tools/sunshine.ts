@@ -15,7 +15,7 @@ import {
   defaultSunshineFinishTime,
   findSunshineDepartment,
   normalizeSunshineType,
-} from '../school/hunau/sun';
+} from '../domain/sunshine';
 
 function stringArg(args: Record<string, unknown>, key: string): string {
   const value = args[key];

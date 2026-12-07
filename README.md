@@ -157,3 +157,10 @@ curl -s https://<你的域名>/health
 ### 自定义域名配置
 
 修改 `wrangler.jsonc` 中的 `routes` 为你自己的域名，Cloudflare 会自动签发证书并路由请求。若配置了 Turnstile 验证码，请务必同时将该域名加入 Cloudflare Turnstile 站点的域名白名单。
+
+> **Cloudflare Workers Builds 建议**：将构建命令设为 `npm run typecheck && npm test`（或 `npm run check`），确保类型错误或单测失败时不会自动部署上线。
+
+## 开源协议与商标声明
+
+- **源代码协议**：采用 [MIT License](LICENSE) 开源。
+- **商标与名称限制**：MIT 协议仅授权源代码本身，**不授予**使用 **ChillEast**、**自在东湖** 等项目名称、Logo、标识或相关域名的权利。详见 [TRADEMARK.md](TRADEMARK.md)。

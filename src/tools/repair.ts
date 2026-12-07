@@ -16,7 +16,7 @@ import {
   formatChinaIso,
   resolveRepairCatalog,
   type RepairOrder,
-} from '../school/hunau/bxpt';
+} from '../domain/repair';
 
 function stringArg(args: Record<string, unknown>, key: string): string {
   const value = args[key];

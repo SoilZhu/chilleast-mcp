@@ -9,7 +9,7 @@
  * （`src/school/hunau/backup.ts`），与手机 App 共用同一份数据。
  */
 
-import type { TimetableCourse } from './ydjwxt';
+import type { TimetableCourse } from './academic';
 
 export type RuleType = 'reschedule' | 'suspension' | 'customCourse';
 
