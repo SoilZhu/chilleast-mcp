@@ -56,8 +56,13 @@ export function createHomeworkTools(): ToolDefinition[] {
 
       const [homeworkRes, backup] = await Promise.all([homeworkListPromise, backupPromise]);
       const homeworkList = Array.isArray(homeworkRes) ? homeworkRes : [];
-      const manualItems = Array.isArray(backup?.manualHomework) ? backup.manualHomework : [];
-      const manualNote = backup?.fileName ? `来自云端备份 ${backup.fileName}` : null;
+      const manualItems = Array.isArray(backup?.localData?.homework)
+        ? backup.localData.homework
+        : Array.isArray(backup?.manualHomework)
+          ? backup.manualHomework
+          : [];
+      const backupName = backup?.filename ?? backup?.fileName;
+      const manualNote = backupName ? `来自云端备份 ${backupName}` : null;
 
       const sections: string[] = [];
       sections.push(

@@ -526,10 +526,10 @@ async function electricityHandler(
 
   // 默认 action=query_balance
   const query = new URLSearchParams({
-    area: target.areaName,
-    building: target.buildingName,
+    areaName: target.areaName,
+    buildingName: target.buildingName,
     roomId: target.roomId,
-    room: target.roomName,
+    roomName: target.roomName,
     mertype: target.mertype,
   }).toString();
 
@@ -648,9 +648,14 @@ async function transactionsHandler(
   }
   const range = resolved.range;
 
+  const recordsQuery = new URLSearchParams({
+    beginDate: range.beginDate,
+    endDate: range.endDate,
+    ...(range.tradeCode ? { tradeType: range.tradeCode } : {}),
+  }).toString();
   const rawRecords = await callRelayApi<any[]>(
     toolContext,
-    `/api/campus/card/records?days=30`,
+    `/api/campus/card/records?${recordsQuery}`,
   );
   let records: CardTransaction[] = Array.isArray(rawRecords) ? rawRecords : [];
 

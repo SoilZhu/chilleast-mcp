@@ -505,7 +505,7 @@ function createSearchBooksTool(): ToolDefinition {
       try {
         const query = new URLSearchParams({
           keyword,
-          type: searchType,
+          searchType,
         }).toString();
         const result = await callRelayApi<any>(ctx, `/api/library/books?${query}`);
         const rawBooks = Array.isArray(result?.books) ? result.books : [];
@@ -585,7 +585,7 @@ function createBookDetailTool(): ToolDefinition {
             return errorResult('请提供 detailParam 或书名 title 以查询图书详情');
           }
 
-          const q = new URLSearchParams({ keyword: query, type: 'title' }).toString();
+          const q = new URLSearchParams({ keyword: query, searchType: 'title' }).toString();
           const search = await callRelayApi<any>(ctx, `/api/library/books?${q}`);
           const books = Array.isArray(search?.books) ? search.books : [];
           if (books.length === 0) {

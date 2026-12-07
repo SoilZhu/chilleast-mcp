@@ -127,21 +127,39 @@ export function createYdjwxtTools(): ToolDefinition[] {
     },
     async handler(args, toolContext: ToolContext) {
       const requested = typeof args['week'] === 'number' ? args['week'] : undefined;
+      const path =
+        requested !== undefined
+          ? `/api/academic/timetable?week=${encodeURIComponent(String(requested))}`
+          : '/api/academic/timetable';
 
-      const data = await callRelayApi<any>(toolContext, '/api/academic/timetable?full=true');
+      const data = await callRelayApi<any>(toolContext, path);
+      let currentWeekFromServer = 1;
+      if (typeof data?.firstWeekMonday === 'string' && data.firstWeekMonday !== '') {
+        const startMs = Date.parse(data.firstWeekMonday);
+        if (Number.isFinite(startMs)) {
+          const diffWeeks = Math.floor((Date.now() - startMs) / (7 * 24 * 60 * 60 * 1000)) + 1;
+          currentWeekFromServer = Math.max(1, Math.min(20, diffWeeks));
+        }
+      }
+
       let week: TimetableWeek;
       if (data?.weeks) {
-        const targetWeekNum = requested ?? data.currentWeek ?? 1;
+        const targetWeekNum = requested ?? data.currentWeek ?? currentWeekFromServer;
         week = data.weeks[targetWeekNum] ?? {
           week: targetWeekNum,
           dates: [],
           courses: [],
         };
-      } else if (data?.courses) {
-        week = data as TimetableWeek;
+      } else if (Array.isArray(data?.courses)) {
+        const targetWeekNum = requested ?? currentWeekFromServer;
+        week = {
+          week: targetWeekNum,
+          dates: [],
+          courses: data.courses,
+        };
       } else {
         week = {
-          week: requested ?? 1,
+          week: requested ?? currentWeekFromServer,
           dates: [],
           courses: [],
         };
@@ -151,6 +169,7 @@ export function createYdjwxtTools(): ToolDefinition[] {
       const rendered = renderWeek(week);
       return textResult(note === null ? rendered : `${rendered}\n\n（${note}）`, {
         week: week.week,
+        firstWeekMonday: data?.firstWeekMonday ?? null,
         courses: week.courses,
         dates: week.dates,
         appliedRules: data?.rulesApplied ?? 0,
