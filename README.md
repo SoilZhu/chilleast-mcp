@@ -61,9 +61,12 @@
 
 ## MCP 工具清单
 
-**课表与成绩**
+当前共 37 个工具（含兼容别名与扩展工具）。
+
+**课表、成绩与空教室**
 - `query_timetable` 课表，可指定周次（1–20）
 - `query_scores` 成绩与绩点，可指定学期
+- `query_empty_classrooms` 空闲教室查询（可先获取日期、节次、教学楼等可选值，再按条件查询）
 
 **作业 / 考试 / 通知**
 - `query_homework` 作业列表，按状态与课程筛选
@@ -114,14 +117,15 @@
 ### 步骤
 
 ```bash
-git clone https://github.com/SoilZhu/ChillEast-MCP.git && cd chilleast-mcp
+git clone https://github.com/SoilZhu/ChillEast-MCP.git
+cd ChillEast-MCP
 npm install
 
 # 1. 临时授权码加密密钥（32 字节 base64，必填）
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 npx wrangler secret put SESSION_KEY
 
-# 2. 内存会话缓存安全盐（32 字节 base64，可选，推荐配置以加固凭据指纹）
+# 2. 凭据指纹/账号哈希的 HMAC 密钥（32 字节 base64，可选，推荐配置）
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 npx wrangler secret put ACCOUNT_PEPPER
 
@@ -139,7 +143,7 @@ npx wrangler deploy
 curl -s https://<你的域名>/health
 ```
 
-正常返回：
+正常返回（节选）：
 
 ```json
 {
@@ -148,6 +152,7 @@ curl -s https://<你的域名>/health
   "status": "ok",
   "tools": 37,
   "sessionKeyConfigured": true,
+  "accountPepperConfigured": true,
   "turnstileConfigured": true,
   "rateLimiterConfigured": true
 }
