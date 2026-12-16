@@ -23,6 +23,7 @@ import { createLibraryTools } from './library';
 import { createRepairTools } from './repair';
 import { createSunshineTools } from './sunshine';
 import { createManualHomeworkTools, createTimetableRuleTool } from './local-data';
+import { createWeatherTool } from './weather';
 
 export function buildRegistry(): ToolRegistry {
   const registry = new ToolRegistry();
@@ -58,6 +59,9 @@ export function buildRegistry(): ToolRegistry {
   // 与手机 App 共用同一份数据
   register([createTimetableRuleTool()]);
   register(createManualHomeworkTools());
+
+  // 天气：调用服务端官方 CMA 天气 API（公开数据，不依赖校园会话）
+  register([createWeatherTool()]);
 
   return registry;
 }

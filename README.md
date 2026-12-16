@@ -65,6 +65,9 @@
 - `query_timetable` 课表，可指定周次（1–20）
 - `query_scores` 成绩与绩点，可指定学期
 
+**天气**
+- `query_weather` 官方天气当前天气、未来预报与气象预警；支持省/市/区选择（中国天气网区级优先，CMA 兜底）
+
 **作业 / 考试 / 通知**
 - `query_homework` 作业列表，按状态与课程筛选
 - `query_exams`、`query_exam_schedule` 考试日程
@@ -146,7 +149,7 @@ curl -s https://<你的域名>/health
   "service": "chilleast-mcp",
   "version": "0.1.0",
   "status": "ok",
-  "tools": 37,
+  "tools": 38,
   "sessionKeyConfigured": true,
   "turnstileConfigured": true,
   "rateLimiterConfigured": true

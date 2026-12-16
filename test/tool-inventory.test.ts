@@ -62,7 +62,7 @@ const CHILLEAST_TOOLS = [
  * 本项目额外提供的工具，ChillEast 里**没有**。
  * 单独列出来是为了让偏差可见，而不是混在"已实现"里。
  */
-const EXTENSIONS = ['query_notice_detail'] as const;
+const EXTENSIONS = ['query_notice_detail', 'query_weather'] as const;
 
 /** 现在没有"明确不做"的工具了 —— 全部 28 个都已实现。 */
 const DELIBERATELY_OMITTED: readonly string[] = [];
